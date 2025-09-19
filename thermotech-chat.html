@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ThermoTech GmbH - Wärmepumpen Beratung</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .chat-container {
+            width: 100%;
+            max-width: 450px;
+            height: 600px;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .chat-header {
+            background: #2c3e50;
+            color: white;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .chat-header h1 {
+            font-size: 1.3rem;
+            margin-bottom: 5px;
+        }
+
+        .chat-header p {
+            opacity: 0.8;
+            font-size: 0.9rem;
+        }
+
+        .chat-messages {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .message {
+            max-width: 85%;
+            padding: 12px 16px;
+            border-radius: 18px;
+            line-height: 1.4;
+            animation: fadeIn 0.3s ease-in;
+        }
+
+        .message.bot {
+            background: #f1f3f4;
+            color: #2c3e50;
+            align-self: flex-start;
+        }
+
+        .message.user {
+            background: #667eea;
+            color: white;
+            align-self: flex-end;
+        }
+
+        .message.system {
+            background: #e8f5e8;
+            color: #2d5a2d;
+            align-self: center;
+            font-size: 0.85rem;
+            font-style: italic;
+        }
+
+        .chat-input-container {
+            padding: 20px;
+            border-top: 1px solid #eee;
+            display: flex;
+            gap: 10px;
+        }
+
+        .chat-input {
+            flex: 1;
+            padding: 12px 16px;
+            border: 2px solid #e1e5e9;
+            border-radius: 25px;
+            font-size: 1rem;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        .chat-input:focus {
+            border-color: #667eea;
+        }
+
+        .send-button {
+            padding: 12px 20px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: background 0.2s;
+        }
+
+        .send-button:hover:not(:disabled) {
+            background: #5a67d8;
+        }
+
+        .send-button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+
+        .loading {
+            display: flex;
+            gap: 4px;
+            padding: 12px 16px;
+        }
+
+        .loading-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #667eea;
+            animation: loading 1.4s infinite ease-in-out both;
+        }
+
+        .loading-dot:nth-child(1) { animation-delay: -0.32s; }
+        .loading-dot:nth-child(2) { animation-delay: -0.16s; }
+
+        .progress-bar {
+            height: 4px;
+            background: #e1e5e9;
+            position: relative;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: #667eea;
+            transition: width 0.3s;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes loading {
+            0%, 80%, 100% { transform: scale(0); }
+            40% { transform: scale(1); }
+        }
+
+        @media (max-width: 480px) {
+            .chat-container {
+                height: 100vh;
+                border-radius: 0;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="chat-container">
+        <div class="chat-header">
+            <h1>ThermoTech GmbH</h1>
+            <p>Ihr Wärmepumpen-Experte</p>
+        </div>
+        
+        <div class="progress-bar">
+            <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+        </div>
+
+        <div class="chat-messages" id="chatMessages">
+            <!-- Messages will be populated dynamically -->
+        </div>
+
+        <div class="chat-input-container">
+            <input type="text" class="chat-input" id="chatInput" placeholder="Ihre Nachricht..." maxlength="200">
+            <button class="send-button" id="sendButton">Senden</button>
+        </div>
+    </div>
+
+    <script>
+        class ThermoTechChat {
+            constructor() {
+                this.apiUrl = 'https://bemsventures.app.n8n.cloud/webhook/thermotechbayern';
+                this.sessionId = 'session_' + Date.now();
+                this.qualificationData = {
+                    wohnflaeche_qm: null,
+                    heizsystem: null,
+                    baujahr: null,
+                    email: null
+                };
+                
+                this.messagesContainer = document.getElementById('chatMessages');
+                this.chatInput = document.getElementById('chatInput');
+                this.sendButton = document.getElementById('sendButton');
+                this.progressFill = document.getElementById('progressFill');
+                
+                this.initializeEventListeners();
+                this.startConversation();
+            }
+
+            startConversation() {
+                // Automatically send "Hallo" to get the proper AI greeting
+                setTimeout(() => {
+                    this.sendMessageToAPI('Hallo');
+                }, 500);
+            }
+
+            initializeEventListeners() {
+                this.sendButton.addEventListener('click', () => this.sendMessage());
+                this.chatInput.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter') this.sendMessage();
+                });
+            }
+
+            updateProgress() {
+                const fields = Object.values(this.qualificationData);
+                const completedFields = fields.filter(f => f !== null).length;
+                const progress = (completedFields / 4) * 100;
+                this.progressFill.style.width = `${progress}%`;
+            }
+
+            addMessage(content, type = 'bot') {
+                const messageDiv = document.createElement('div');
+                messageDiv.className = `message ${type}`;
+                messageDiv.textContent = content;
+                this.messagesContainer.appendChild(messageDiv);
+                this.messagesContainer.scrollTop = this.messagesContainer.scrollHeight;
+            }
+
+            showLoading() {
+                const loadingDiv = document.createElement('div');
+                loadingDiv.className = 'message bot loading';
+                loadingDiv.innerHTML = '<div class="loading-dot"></div><div class="loading-dot"></div><div class="loading-dot"></div>';
+                loadingDiv.id = 'loadingMessage';
+                this.messagesContainer.appendChild(loadingDiv);
+                this.messagesContainer.scrollTop = this.messagesContainer.scrollHeight;
+            }
+
+            hideLoading() {
+                const loadingMessage = document.getElementById('loadingMessage');
+                if (loadingMessage) loadingMessage.remove();
+            }
+
+            async sendMessage() {
+                const message = this.chatInput.value.trim();
+                if (!message) return;
+
+                // Add user message
+                this.addMessage(message, 'user');
+                this.chatInput.value = '';
+                
+                await this.sendMessageToAPI(message);
+            }
+
+            async sendMessageToAPI(message) {
+                this.sendButton.disabled = true;
+                
+                // Show loading
+                this.showLoading();
+
+                try {
+                    const response = await fetch(this.apiUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({
+                            message: message,
+                            sessionId: this.sessionId
+                        })
+                    });
+
+                    if (!response.ok) throw new Error('Netzwerk Fehler');
+                    
+                    const data = await response.json();
+                    
+                    // Hide loading
+                    this.hideLoading();
+                    
+                    if (data.success) {
+                        // Add bot response
+                        this.addMessage(data.message, 'bot');
+                        
+                        // Update qualification data
+                        if (data.data) {
+                            this.qualificationData = { ...this.qualificationData, ...data.data };
+                            this.updateProgress();
+                        }
+                        
+                        // Show completion message
+                        if (data.isComplete) {
+                            setTimeout(() => {
+                                this.addMessage('✅ Qualifikation abgeschlossen! Unser Team wird sich bald bei Ihnen melden.', 'system');
+                            }, 1000);
+                        }
+                    } else {
+                        this.addMessage('Entschuldigung, es ist ein Fehler aufgetreten. Versuchen Sie es bitte erneut.', 'bot');
+                    }
+                } catch (error) {
+                    this.hideLoading();
+                    this.addMessage('Verbindungsfehler. Bitte prüfen Sie Ihre Internetverbindung.', 'bot');
+                    console.error('Chat error:', error);
+                }
+
+                this.sendButton.disabled = false;
+                this.chatInput.focus();
+            }
+        }
+
+        // Initialize chat when page loads
+        document.addEventListener('DOMContentLoaded', () => {
+            new ThermoTechChat();
+        });
+    </script>
+</body>
+</html>
